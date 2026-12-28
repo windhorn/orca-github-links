@@ -211,6 +211,7 @@ test('a slow answer for the previous workspace never replaces the current one', 
   gh({ 'alpha pr view': { ...pr(1), delay: 0.5 }, 'beta pr view': pr(2) })
   await launch(null)
   const slow = focus('alpha')
+  await eventually(() => assert.equal(lines('gh.log').length, 1))
   await focus('beta')
   await slow
   assert.deepEqual(history(), ['hidden', 'PR #2'])
