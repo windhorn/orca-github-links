@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "open-pr-page",
   "name": "Open PR Page",
-  "version": "0.1.0",
-  "description": "開いているワークスペースのブランチに PR があれば、ステータスバーに表示し、クリックで GitHub のページを開きます。",
+  "version": "0.2.0",
+  "description": "開いているワークスペースのブランチに PR があれば、関連する Issue と並べてステータスバーに表示し、クリックで GitHub のページを開きます。",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -16,8 +16,20 @@
     { "kind": "notifications:show" }
   ],
   "contributes": {
-    "commands": [{ "id": "open", "title": "PR を GitHub で開く", "when": "workspace" }],
-    "statusBarItems": [{ "id": "pr", "command": "open" }],
+    "commands": [
+      { "id": "open", "title": "PR を GitHub で開く", "when": "workspace" },
+      { "id": "open-issue-1", "title": "関連 Issue を GitHub で開く", "when": "workspace" },
+      { "id": "open-issue-2", "title": "関連 Issue を GitHub で開く（2 件目）", "when": "workspace" },
+      { "id": "open-issue-3", "title": "関連 Issue を GitHub で開く（3 件目）", "when": "workspace" },
+      { "id": "open-issue-4", "title": "関連 Issue を GitHub で開く（4 件目以降）", "when": "workspace" }
+    ],
+    "statusBarItems": [
+      { "id": "pr", "command": "open" },
+      { "id": "issue-1", "command": "open-issue-1" },
+      { "id": "issue-2", "command": "open-issue-2" },
+      { "id": "issue-3", "command": "open-issue-3" },
+      { "id": "issue-4", "command": "open-issue-4" }
+    ],
     "events": [{ "on": "workspace.changed" }, { "on": "agent.status.changed" }]
   }
 }

@@ -8,6 +8,14 @@ export type PullRequest = {
   isDraft: boolean
 }
 
+export type Issue = {
+  number: number
+  url: string
+  title: string
+  state: 'OPEN' | 'CLOSED'
+  stateReason: 'COMPLETED' | 'NOT_PLANNED' | 'DUPLICATE' | 'REOPENED' | null
+}
+
 /** Resolves with the command's output; rejects with what it said on stderr. */
 const run = (file: string, args: string[], cwd?: string): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -36,6 +44,32 @@ export async function findPullRequest(cwd: string, branch: string): Promise<Pull
   const { owner, parent } = JSON.parse(repo)
   if (!parent) return null
   return view(cwd, `${owner.login}:${branch}`, '--repo', `${parent.owner.login}/${parent.name}`)
+}
+
+// `gh pr view --json` knows linked issues only since 2.72, and never their title or state.
+const LINKED_ISSUES = `query ($url: URI!, $first: Int!) {
+  resource(url: $url) {
+    ... on PullRequest {
+      closingIssuesReferences(first: $first) {
+        totalCount
+        nodes { number url title state stateReason }
+      }
+    }
+  }
+}`
+
+/**
+ * The issues GitHub links to a pull request, by "Closes #1" in its text or by hand: the `first`
+ * ones, and how many there are in all.
+ */
+export async function findLinkedIssues(
+  { url }: PullRequest,
+  first: number
+): Promise<{ totalCount: number; nodes: Issue[] }> {
+  const { hostname } = new URL(url)
+  const fields = ['-f', `url=${url}`, '-F', `first=${first}`, '-f', `query=${LINKED_ISSUES}`]
+  const answer = await run('gh', ['api', 'graphql', '--hostname', hostname, ...fields])
+  return JSON.parse(answer).data.resource.closingIssuesReferences
 }
 
 export const openInBrowser = (url: string): Promise<string> => run('open', [url])
