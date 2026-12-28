@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "open-pr-page",
   "name": "Open PR Page",
-  "version": "0.2.0",
-  "description": "開いているワークスペースのブランチに PR があれば、関連する Issue と並べてステータスバーに表示し、クリックで GitHub のページを開きます。",
+  "version": "0.3.0",
+  "description": "開いているワークスペースの PR と関連する Issue をステータスバーに表示し、クリックで GitHub のページを開きます。",
   "engines": {
     "orca": ">=1.4.248"
   },
