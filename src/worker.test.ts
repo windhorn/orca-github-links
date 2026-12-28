@@ -8,7 +8,17 @@ import type { MockHost, TestWorker } from 'orca/testing'
 import * as main from './worker'
 
 type Reply = { stdout?: string; stderr?: string; delay?: number }
-type StatusBarUpdate = { visible?: boolean; text?: string; tone?: string; tooltip?: string }
+type StatusBarUpdate = {
+  id: string
+  visible?: boolean
+  text?: string
+  tone?: string
+  tooltip?: string
+}
+
+const manifest: { contributes: { statusBarItems: { id: string; command: string }[] } } = JSON.parse(
+  readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8')
+)
 
 let dir: string
 let host: MockHost
@@ -33,12 +43,14 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-/** Makes `gh` answer by workspace folder and arguments; the first matching prefix wins. */
+/** Makes `gh` answer by a part of the workspace folder and arguments; the first match wins. */
 const gh = (replies: Record<string, Reply>) => {
-  const cases = Object.entries(replies).map(([call, { stdout = '', stderr = '', delay = 0 }], i) => {
+  // No issue is linked to a pull request unless a reply says so.
+  const all = Object.entries({ ...replies, 'api graphql': linked() })
+  const cases = all.map(([call, { stdout = '', stderr = '', delay = 0 }], i) => {
     writeFileSync(join(dir, `out${i}`), stdout)
     writeFileSync(join(dir, `err${i}`), stderr)
-    return `'${call}'*) sleep ${delay}; cat '${dir}/out${i}'; cat '${dir}/err${i}' >&2; exit ${stderr ? 1 : 0};;`
+    return `*'${call}'*) sleep ${delay}; cat '${dir}/out${i}'; cat '${dir}/err${i}' >&2; exit ${stderr ? 1 : 0};;`
   })
   script('gh', [
     'call="${PWD##*/} $*"',
@@ -63,6 +75,21 @@ const pr = (number: number, fields: object = {}): Reply => ({
 })
 const noPr: Reply = { stderr: 'no pull requests found for branch "feature"\n' }
 const notFork: Reply = { stdout: '{"isFork":false,"owner":{"login":"acme"},"parent":null}' }
+
+const issue = (number: number, fields: object = {}) => ({
+  number,
+  url: `https://github.com/acme/app/issues/${number}`,
+  title: `Problem ${number}`,
+  state: 'OPEN',
+  stateReason: null,
+  ...fields
+})
+/** What GitHub answers when asked for the issues linked to a pull request. */
+const linked = (...nodes: object[]): Reply => ({
+  stdout: JSON.stringify({
+    data: { resource: { closingIssuesReferences: { totalCount: nodes.length, nodes } } }
+  })
+})
 
 const context = (name: string) => ({
   workspaceId: name,
@@ -112,12 +139,25 @@ const agent = (state: 'working' | 'done') =>
     receivedAt: 1
   })
 
-const updates = () => host.callsOf('statusBar.update') as StatusBarUpdate[]
-/** What the status bar has shown, in order, without repeats. */
-const history = () =>
-  updates()
+const updates = (id = 'pr') =>
+  (host.callsOf('statusBar.update') as StatusBarUpdate[]).filter((update) => update.id === id)
+/** What an item of the status bar has shown, in order, without repeats. */
+const history = (id?: string) =>
+  updates(id)
     .map(({ visible, text }) => (visible ? text : 'hidden'))
     .filter((shown, i, all) => shown !== all[i - 1])
+/** The items the status bar shows now, from left to right, with the command a click runs. */
+const items = () =>
+  manifest.contributes.statusBarItems.flatMap(({ id, command }) => {
+    const item = updates(id).at(-1)
+    return item?.visible ? [{ ...item, command }] : []
+  })
+const texts = () => items().map(({ text }) => text)
+const click = async (text: string) => {
+  const item = items().find((item) => item.text === text)
+  assert(item, `the status bar does not show ${text}`)
+  await worker.command(item.command)
+}
 const lines = (file: string) => readFileSync(join(dir, file), 'utf8').split('\n').filter(Boolean)
 const opened = () => lines('open.log')
 const notified = () => host.callsOf('notifications.show') as { title: string; body?: string }[]
@@ -134,9 +174,10 @@ const eventually = async (check: () => void) => {
 }
 
 test('shows the pull request of the workspace focused at startup and opens its page', async () => {
-  gh({ 'alpha pr view': pr(20, { title: 'Fix the review' }) })
+  gh({ 'alpha pr view': pr(20, { title: 'Fix the review' }), 'app/pull/20': linked(issue(3)) })
   await launch('alpha')
-  await eventually(() => assert.deepEqual(history(), ['hidden', 'PR #20']))
+  await eventually(() => assert.deepEqual(texts(), ['PR #20', 'Issue #3']))
+  assert.deepEqual(history(), ['hidden', 'PR #20'])
   assert.match(updates().at(-1)?.tooltip ?? '', /Fix the review/)
   assert.deepEqual(opened(), [])
 
@@ -220,10 +261,11 @@ test('a slow answer for the previous workspace never replaces the current one', 
 test('does not look again when only the terminals of the workspace changed', async () => {
   gh({ 'alpha pr view': pr(1) })
   await start('alpha')
+  const calls = lines('gh.log')
   await worker.emit('workspace.changed', {
     context: { ...context('alpha'), terminals: [{ id: 't1', title: 'zsh' }] }
   })
-  assert.equal(lines('gh.log').length, 1)
+  assert.deepEqual(lines('gh.log'), calls)
   assert.deepEqual(history(), ['hidden', 'PR #1'])
 })
 
@@ -241,9 +283,10 @@ test('notices within a minute a pull request created outside an agent', async ()
   mock.timers.enable({ apis: ['setInterval'] })
   gh({ 'alpha pr view': noPr, 'alpha repo view': notFork })
   await start('alpha')
-  gh({ 'alpha pr view': pr(4) })
+  gh({ 'alpha pr view': pr(4), 'app/pull/4': linked(issue(3)) })
   mock.timers.tick(60_000)
-  await eventually(() => assert.deepEqual(history(), ['hidden', 'PR #4']))
+  await eventually(() => assert.deepEqual(texts(), ['PR #4', 'Issue #3']))
+  assert.deepEqual(history(), ['hidden', 'PR #4'])
 })
 
 test('keeps showing the pull request while gh fails, and logs why', async () => {
@@ -271,4 +314,186 @@ test('never runs gh here for a workspace on another machine', async () => {
   assert.deepEqual(lines('gh.log'), [])
   assert.deepEqual(history(), ['hidden'])
   assert.match(notified()[0]?.body ?? '', /リモート/)
+})
+
+test('shows every issue linked to the pull request beside it and opens the one clicked', async () => {
+  gh({
+    'alpha pr view': pr(20),
+    'app/pull/20': linked(issue(3, { title: 'Show the issues' }), issue(5))
+  })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #20', 'Issue #3', 'Issue #5'])
+  assert.match(items()[1]?.tooltip ?? '', /Show the issues/)
+  assert.deepEqual(opened(), [])
+
+  await click('Issue #5')
+  await click('Issue #3')
+  assert.deepEqual(opened(), [
+    'https://github.com/acme/app/issues/5',
+    'https://github.com/acme/app/issues/3'
+  ])
+  assert.deepEqual(notified(), [])
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('shows each of four linked issues', async () => {
+  gh({
+    'alpha pr view': pr(20),
+    'app/pull/20': linked(...[1, 2, 3, 4].map((number) => issue(number)))
+  })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #20', 'Issue #1', 'Issue #2', 'Issue #3', 'Issue #4'])
+  await click('Issue #4')
+  assert.deepEqual(opened(), ['https://github.com/acme/app/issues/4'])
+})
+
+test('counts the linked issues that do not fit and leads to the pull request, which lists them', async () => {
+  gh({
+    'alpha pr view': pr(20),
+    'app/pull/20': linked(...[1, 2, 3, 4, 5, 6].map((number) => issue(number)))
+  })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #20', 'Issue #1', 'Issue #2', 'Issue #3', '他 3 件'])
+  await click('他 3 件')
+  assert.deepEqual(opened(), ['https://github.com/acme/app/pull/20'])
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('shows the pull request alone when no issue is linked, and the issue command says so', async () => {
+  gh({ 'alpha pr view': pr(20), 'app/pull/20': linked() })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #20'])
+  await worker.command('open-issue-1')
+  assert.deepEqual(opened(), [])
+  assert.deepEqual(
+    notified().map(({ title }) => title),
+    ['この PR に関連する Issue は 0 件です']
+  )
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('the issue command says when there is no pull request to find issues by', async () => {
+  gh({ 'alpha pr view': noPr, 'alpha repo view': notFork })
+  await start('alpha')
+  await worker.command('open-issue-1')
+  assert.deepEqual(texts(), [])
+  assert.deepEqual(opened(), [])
+  assert.deepEqual(
+    notified().map(({ title }) => title),
+    ['このブランチの PR はまだありません']
+  )
+})
+
+for (const [label, tone, fields] of [
+  ['オープン', 'success', { state: 'OPEN', stateReason: 'REOPENED' }],
+  ['完了', 'accent', { state: 'CLOSED', stateReason: 'COMPLETED' }],
+  ['クローズ', 'neutral', { state: 'CLOSED', stateReason: 'NOT_PLANNED' }],
+  ['クローズ', 'neutral', { state: 'CLOSED', stateReason: 'DUPLICATE' }]
+] as const) {
+  test(`tells an issue apart by its state: ${fields.stateReason}`, async () => {
+    gh({ 'alpha pr view': pr(1), 'app/pull/1': linked(issue(3, fields)) })
+    await start('alpha')
+    const { text, tone: shown, tooltip } = items()[1] ?? {}
+    assert.equal(text, 'Issue #3')
+    assert.equal(shown, tone)
+    assert.match(tooltip ?? '', new RegExp(label))
+  })
+}
+
+test('shows an issue with the longest title GitHub allows', async () => {
+  gh({ 'alpha pr view': pr(1), 'app/pull/1': linked(issue(3, { title: 'x'.repeat(256) })) })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #1', 'Issue #3'])
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('shows the pull request without waiting for its issues', async () => {
+  gh({ 'alpha pr view': pr(1), 'app/pull/1': { ...linked(issue(3)), delay: 0.5 } })
+  await launch(null)
+  const looking = focus('alpha')
+  await eventually(() => assert.deepEqual(texts(), ['PR #1']))
+  await looking
+  assert.deepEqual(texts(), ['PR #1', 'Issue #3'])
+})
+
+test('switching workspaces hides the previous issues before showing the next', async () => {
+  gh({
+    'alpha pr view': pr(1),
+    'app/pull/1': linked(issue(3), issue(5)),
+    'beta pr view': pr(2),
+    'app/pull/2': linked(issue(8))
+  })
+  await start('alpha')
+  await focus('beta')
+  assert.deepEqual(history('issue-1'), ['hidden', 'Issue #3', 'hidden', 'Issue #8'])
+  assert.deepEqual(texts(), ['PR #2', 'Issue #8'])
+  await click('Issue #8')
+  assert.deepEqual(opened(), ['https://github.com/acme/app/issues/8'])
+})
+
+test('a slow answer about the previous issues never shows them on the current workspace', async () => {
+  gh({
+    'alpha pr view': pr(1),
+    'app/pull/1': { ...linked(issue(3)), delay: 0.5 },
+    'beta pr view': pr(2)
+  })
+  await launch(null)
+  const slow = focus('alpha')
+  await eventually(() => assert.match(lines('gh.log').join('\n'), /app\/pull\/1/))
+  await focus('beta')
+  await slow
+  assert.deepEqual(history('issue-1'), ['hidden'])
+  assert.deepEqual(texts(), ['PR #2'])
+})
+
+test('follows the issues linked and unlinked since the last look', async () => {
+  gh({ 'alpha pr view': pr(1), 'app/pull/1': linked(issue(3), issue(5)) })
+  await start('alpha')
+  gh({ 'alpha pr view': pr(1), 'app/pull/1': linked(issue(5)) })
+  await agent('done')
+  assert.deepEqual(texts(), ['PR #1', 'Issue #5'])
+  gh({ 'alpha pr view': pr(1), 'app/pull/1': linked(issue(5), issue(8)) })
+  await agent('done')
+  assert.deepEqual(texts(), ['PR #1', 'Issue #5', 'Issue #8'])
+})
+
+test('the issue command opens an issue linked since the last look', async () => {
+  gh({ 'alpha pr view': pr(1) })
+  await start('alpha')
+  gh({ 'alpha pr view': pr(1), 'app/pull/1': linked(issue(3)) })
+  await worker.command('open-issue-1')
+  assert.deepEqual(opened(), ['https://github.com/acme/app/issues/3'])
+  assert.deepEqual(notified(), [])
+})
+
+test('keeps showing the issues while gh cannot look them up, logs why, and follows the pull request', async () => {
+  gh({ 'alpha pr view': pr(5), 'app/pull/5': linked(issue(3)) })
+  await start('alpha')
+  gh({
+    'alpha pr view': pr(5, { state: 'MERGED' }),
+    'app/pull/5': { stderr: 'gh: API rate limit exceeded\n' }
+  })
+  await agent('done')
+  assert.deepEqual(texts(), ['PR #5', 'Issue #3'])
+  assert.equal(items()[0]?.tone, 'accent')
+  assert.match(worker.logs.join('\n'), /API rate limit exceeded/)
+})
+
+test('the issue command tells why gh could not look the issues up', async () => {
+  gh({ 'alpha pr view': pr(5), 'app/pull/5': { stderr: 'gh: API rate limit exceeded\n' } })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #5'])
+  await worker.command('open-issue-1')
+  assert.deepEqual(opened(), [])
+  assert.equal(notified().length, 1)
+  assert.match(notified()[0]?.body ?? '', /API rate limit exceeded/)
+})
+
+test('asks the GitHub server the pull request is on for its issues', async () => {
+  gh({
+    'alpha pr view': pr(9, { url: 'https://github.example.com/acme/app/pull/9' }),
+    '--hostname github.example.com': linked(issue(3))
+  })
+  await start('alpha')
+  assert.deepEqual(texts(), ['PR #9', 'Issue #3'])
 })
