@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 2,
+  "id": "open-pr-page",
+  "name": "Open PR Page",
+  "version": "0.1.0",
+  "description": "開いているワークスペースのブランチに PR があれば、ステータスバーに表示し、クリックで GitHub のページを開きます。",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" },
+    { "kind": "notifications:show" }
+  ],
+  "contributes": {
+    "commands": [{ "id": "open", "title": "PR を GitHub で開く", "when": "workspace" }],
+    "statusBarItems": [{ "id": "pr", "command": "open" }],
+    "events": [{ "on": "workspace.changed" }, { "on": "agent.status.changed" }]
+  }
+}
