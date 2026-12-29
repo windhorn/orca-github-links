@@ -5,7 +5,7 @@
   "version": "0.4.0",
   "description": "開いているワークスペースの PR と関連する Issue をステータスバーに表示し、クリックで GitHub のページを開きます。",
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.324"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,

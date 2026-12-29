@@ -31,7 +31,7 @@ PR ページの「Development」欄に出るものです。PR の説明に `Clos
 ## 必要なもの
 
 - macOS
-- Orca 1.4.248 以降
+- Orca 1.4.324 以降
 - [GitHub CLI](https://cli.github.com/)（`gh auth login` でログイン済みであること）
 
 ## インストール
