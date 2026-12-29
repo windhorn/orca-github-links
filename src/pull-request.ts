@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { run } from './run'
 
 export type PullRequest = {
   number: number
@@ -7,15 +7,6 @@ export type PullRequest = {
   state: 'OPEN' | 'MERGED' | 'CLOSED'
   isDraft: boolean
 }
-
-/** Resolves with the command's output; rejects with what it said on stderr. */
-const run = (file: string, args: string[], cwd?: string): Promise<string> =>
-  new Promise((resolve, reject) => {
-    execFile(file, args, { cwd, timeout: 15_000 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr.trim() || error.message))
-      else resolve(stdout)
-    })
-  })
 
 const view = async (cwd: string, ...args: string[]): Promise<PullRequest | null> => {
   const fields = 'number,url,title,state,isDraft'
@@ -37,5 +28,3 @@ export async function findPullRequest(cwd: string, branch: string): Promise<Pull
   if (!parent) return null
   return view(cwd, `${owner.login}:${branch}`, '--repo', `${parent.owner.login}/${parent.name}`)
 }
-
-export const openInBrowser = (url: string): Promise<string> => run('open', [url])
