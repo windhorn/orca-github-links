@@ -36,11 +36,13 @@ PR ページの「Development」欄に出るものです。PR の説明に `Clos
 
 ## インストール
 
-```sh
-orca plugin install <このフォルダのパス>
-```
+Orca の「設定」→「プラグイン」で「GitHub Links」を検索し、「インストール」を押します。[公開ページ](https://orca.dev/plugins/windhorn.github-links?catalog=community)から Orca を開いて入れることもできます。
 
-最初の実行では、プラグインに許可する内容と、承認して入れるためのコマンドが表示されます。
+ターミナルからも入れられます。最初の実行では、プラグインに許可する内容と、承認して入れるためのコマンドが表示されます。
+
+```sh
+orca plugin install windhorn.github-links
+```
 
 ## 制限
 
@@ -54,3 +56,13 @@ orca plugin install <このフォルダのパス>
 orca plugin test .         # テスト（GitHub には接続しません）
 orca plugin dev watch .    # このフォルダを Orca に読み込み、ログを表示する。Ctrl-C で外れる
 ```
+
+### 新しい版を公開する
+
+`orca-plugin.json` の `version` を上げて `main` に入れ、そのコミットに同じ番号のタグを付けます。
+
+```sh
+git tag -a v0.5.0 -m v0.5.0 && git push origin v0.5.0
+```
+
+Orca のプラグイン一覧は 30 分ごとに新しいタグを調べて更新されます。結果と、載らないときの理由は[掲載状況のページ](https://orca.dev/plugins/windhorn/orca-github-links)でわかります。一度載った版は差し替えられないので、直すときも番号を上げてください。

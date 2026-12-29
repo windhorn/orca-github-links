@@ -3,7 +3,8 @@
   "id": "github-links",
   "name": "GitHub Links",
   "version": "0.4.0",
-  "description": "開いているワークスペースの PR と関連する Issue をステータスバーに表示し、クリックで GitHub のページを開きます。",
+  "description": "開いているワークスペースの PR と関連する Issue をステータスバーに表示し、クリックで GitHub のページを開きます。macOS 専用で、GitHub CLI（gh）へのログインが必要です。",
+  "license": "MIT",
   "engines": {
     "orca": ">=1.4.324"
   },
