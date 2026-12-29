@@ -1,4 +1,4 @@
-# Open PR Page
+# GitHub Links
 
 開いているワークスペースの PR と関連する Issue を、Orca のステータスバーに `PR #番号`、`Issue #番号` と表示するプラグインです。クリックすると、GitHub のページがブラウザで開きます。
 

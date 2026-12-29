@@ -28,7 +28,7 @@ const script = (name: string, lines: string[]) =>
   writeFileSync(join(dir, name), ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 })
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'open-pr-page-')))
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'github-links-')))
   for (const name of ['alpha', 'beta']) mkdirSync(join(dir, name))
   for (const name of ['gh', 'orca', 'open']) writeFileSync(join(dir, `${name}.log`), '')
   script('open', [`echo "$*" >> '${dir}/open.log'`])
